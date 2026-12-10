@@ -26,6 +26,8 @@ function usage() {
 
 Usage:
   newapi-media models
+  newapi-media balance
+  newapi-media usage [--start-date YYYY-MM-DD] [--end-date YYYY-MM-DD]
   newapi-media image --model MODEL --prompt TEXT --resolution 1k|2k|4k --ratio RATIO [--image URL ...] [--wait] [--output DIR]
   newapi-media video --model MODEL --prompt TEXT --mode MODE --duration SECONDS [--resolution 720p] [--ratio 9:16] [--image URL ...] [--video URL ...] [--audio URL ...] [--wait] [--output DIR]
   newapi-media task --type image|video --id TASK_ID [--wait] [--output DIR]
@@ -33,6 +35,10 @@ Usage:
 Environment:
   NEWAPI_API_KEY    Required NewAPI bearer key
   NEWAPI_BASE_URL   API base URL (default: https://yunzao.qzz.io)
+
+Read-only account queries:
+  balance           Show the API key's subscription quota
+  usage             Show cumulative API usage (default: 2023-01-01 through tomorrow)
 
 Examples:
   newapi-media image --model banana-2.1 --prompt "A red fox in snow" --resolution 2k --ratio 16:9 --wait --output ./generated
@@ -165,6 +171,28 @@ function taskPath(type, id) {
   return `/v1/${collection}/${encodeURIComponent(id)}`;
 }
 
+function validateDate(value, optionName) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`--${optionName} must use YYYY-MM-DD format.`);
+  }
+
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    throw new Error(`--${optionName} must be a valid calendar date.`);
+  }
+  return value;
+}
+
+function getTomorrowLocalDate() {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 async function downloadResult(data, outputDirectory) {
   const resultUrl = data?.metadata?.url;
   if (!resultUrl) throw new Error("Task completed, but the response has no metadata.url to download.");
@@ -219,6 +247,23 @@ async function main() {
   }
 
   const { options } = parseOptions(tokens);
+  if (command === "balance") {
+    const data = await apiRequest("/v1/dashboard/billing/subscription");
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
+  if (command === "usage") {
+    const startDate = validateDate(options["start-date"] ?? "2023-01-01", "start-date");
+    const endDate = validateDate(options["end-date"] ?? getTomorrowLocalDate(), "end-date");
+    if (startDate > endDate) throw new Error("--start-date must be on or before --end-date.");
+
+    const query = new URLSearchParams({ start_date: startDate, end_date: endDate });
+    const data = await apiRequest(`/v1/dashboard/billing/usage?${query}`);
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+
   if (command === "image" || command === "video") {
     const body = validateMediaOptions(command, options);
     const path = command === "image" ? "/v1/images" : "/v1/videos";
