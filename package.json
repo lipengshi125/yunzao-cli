@@ -1,0 +1,14 @@
+{
+  "name": "newapi-media-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "newapi-media": "src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.mjs"
+  }
+}
